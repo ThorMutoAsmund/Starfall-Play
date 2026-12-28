@@ -39,6 +39,17 @@ main{width:min(95vw,65svh);gap:10px;grid-template-columns:9fr 5fr}
 aside{justify-content:center;gap:12px;font-size:clamp(11px,3vw,16px)}
 h1{font-size:2em}.panel{padding:.8em}strong{font-size:1.7em}nav,.preview{flex-direction:column}nav button{width:100%}#next{width:100%}
 }
+
+#online{flex:none;color:#ffd374;border-color:#bb8b63;padding:.55em}
+dialog{color:white;width:min(92vw,390px);text-align:center;line-height:1.5}
+dialog::backdrop{background:#05061bcc;backdrop-filter:blur(6px)}
+dialog button,dialog input{width:100%;margin:5px 0}
+dialog input{background:#080b22;color:white;text-align:center;padding:12px;border:1px solid #7366aa;border-radius:10px;font:inherit;width:60%;text-transform:uppercase}
+#quick{background:#7ef4dc;color:#10112c}
+#notice{white-space:pre-line;color:#ffd374}
+#rival{width:min(90%,12svh);margin:.5em auto 0;background:#090c22}
+#opponent{text-align:center}
+[hidden]{display:none!important}
 </style>
 <canvas id="sky"></canvas>
 <svg class="scene" viewBox="0 0 1440 900" preserveAspectRatio="none">
@@ -60,6 +71,7 @@ h1{font-size:2em}.panel{padding:.8em}strong{font-size:1.7em}nav,.preview{flex-di
 <section class="panel"><small>Score</small><strong id="score">000000</strong>
 <div class="row"><div><small>Lines</small><b id="lines">0</b></div><div><small>Level</small><b id="level">1</b></div></div></section>
 <section class="panel row preview"><small>Next</small><canvas id="next" width="300" height="180"></canvas></section>
+<section id="opponent" class="panel" hidden><small>Opponent · <span id="rivalRows">0</span> / 10</small><canvas id="rival" width="540" height="960"></canvas></section>
 <section class="panel keys"><small>Controls</small>
 <div class="row">Move<span><kbd>←</kbd> <kbd>→</kbd></span></div>
 <div class="row">Rotate<kbd>↑</kbd></div>
@@ -68,9 +80,18 @@ h1{font-size:2em}.panel{padding:.8em}strong{font-size:1.7em}nav,.preview{flex-di
 <div class="row">Pause<kbd>P</kbd></div></section>
 <div class="row audio"><button id="music" aria-pressed="true">Music on</button><button id="effects" aria-pressed="true">FX on</button></div>
 <nav><button id="pause">Ⅱ &nbsp; Pause</button><button id="restart">↻ &nbsp; Restart</button></nav>
-</aside>
+<button id="online">Online lobby</button></aside>
 <div class="touch"><button aria-label="Left">←</button><button aria-label="Rotate">↻</button><button aria-label="Right">→</button><button aria-label="Soft drop">↓</button><button aria-label="Hard drop">⤓</button></div>
 </main>
+<dialog class="panel" id="lobby">
+<small>Starfall · Online</small><h2>Two-player lobby</h2>
+<p>Race to clear 10 rows. Both players get the same pieces. Reach the top and you lose.</p>
+<div id="options"><button id="quick">Quick match</button><button id="create">Create friend room</button>
+<div class="row"><input id="code" maxlength="6" placeholder="Room code" aria-label="Room code"><button id="join">Join</button></div>
+<p>Uses a direct peer connection. Your opponent may see your IP address.</p></div>
+<p id="notice" role="status"></p><button id="back">Back to solo</button>
+</dialog>
+<script src="peerjs.min.js"></script>
 <script>
 const $=id=>document.getElementById(id)
 function stars(){
@@ -88,7 +109,7 @@ const W=9,H=16,field=$('field').getContext('2d'),preview=$('next').getContext('2
 const colors=['','#68ead7','#ff809d','#ffcd69','#ac88ff','#68bcff','#ff9965','#99e776']
 // I, Z, O, T, J, L, S
 const shapes=['1111','110/011','11/11','111/010','100/111','001/111','011/110']
-function piece(id=1+Math.floor(Math.random()*shapes.length)){
+function piece(id=1+Math.floor(randomPiece()*shapes.length)){
  return {id,a:shapes[id-1].split('/').map(s=>[...s].map(Number))}
 }
 let board,current,next,x,y,points,lines,state,last
@@ -173,6 +194,7 @@ function lock(){
  points+=100*count*count*level();lines+=count
  while(board.length<H)board.unshift(empty())
  spawn()
+ if(racing)report()
  if(count)celebrate(count)
  else blip(155,48,.14)
  if(state==='over'){syncMusic();blip(370,62,.65)}
@@ -203,9 +225,15 @@ function draw(){
  $('message').textContent=state==='over'?'Game over':'Paused'
  $('again').textContent=state==='over'?'Play again':'Resume'
  $('pause').textContent=state==='paused'?'▶  Resume':'Ⅱ  Pause'
- $('pause').disabled=state==='over'
+ $('pause').disabled=racing||state==='over'
+ $('restart').disabled=racing
+ $('again').hidden=racing
+ $('opponent').hidden=!racing
+ document.querySelector('.keys').hidden=racing
+ document.querySelector('nav').hidden=racing
 }
 function act(key){
+ if(lobby.open||(racing&&key==='KeyP'))return
  if(key==='KeyP'&&state!=='over'){
   state=state==='play'?'paused':'play';last=performance.now()
   syncMusic()
@@ -233,12 +261,14 @@ $('pause').onclick=()=>act('KeyP')
 $('again').onclick=()=>state==='over'?reset():act('KeyP')
 $('restart').onclick=reset
 addEventListener('keydown',e=>{
+ if(lobby.open)return
  if(!keys.includes(e.code)&&e.code!=='KeyP')return
  if(!e.repeat)unlock()
  e.preventDefault()
  if(!e.repeat||['ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))act(e.code)
 })
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play')act('KeyP')})
+</script><script src="online.js"></script><script>
 reset()
 setInterval(()=>{if(state==='play'&&performance.now()-last>Math.max(120,950*.85**(level()-1)))act('tick')},30)
 </script>
