@@ -50,6 +50,12 @@ dialog input{background:#080b22;color:white;text-align:center;padding:12px;borde
 #rival{width:min(90%,12svh);margin:.5em auto 0;background:#090c22}
 #opponent{text-align:center}
 [hidden]{display:none!important}
+
+#bomb{flex:none;padding:.55em;background:#392440;color:#ffd374;border-color:#bc746e}
+#bomb:disabled{opacity:.55;cursor:default}
+#bomb kbd{margin-left:.5em}
+@media(pointer:coarse),(max-width:620px){#bomb kbd{display:none}}
+@media(min-width:621px){aside{gap:.4em}.keys .row{margin-top:.45em}}
 </style>
 <canvas id="sky"></canvas>
 <svg class="scene" viewBox="0 0 1440 900" preserveAspectRatio="none">
@@ -76,8 +82,9 @@ dialog input{background:#080b22;color:white;text-align:center;padding:12px;borde
 <div class="row">Move<span><kbd>←</kbd> <kbd>→</kbd></span></div>
 <div class="row">Rotate<kbd>↑</kbd></div>
 <div class="row">Soft drop<kbd>↓</kbd></div>
-<div class="row">Hard drop<kbd>Space</kbd></div>
+<div class="row">Hard drop<kbd>Shift</kbd></div>
 <div class="row">Pause<kbd>P</kbd></div></section>
+<button id="bomb" title="Drop a bomb from the marked square">Bomb × <span id="ammo">3</span><kbd>Space</kbd></button>
 <div class="row audio"><button id="music" aria-pressed="true">Music on</button><button id="effects" aria-pressed="true">FX on</button></div>
 <nav><button id="pause">Ⅱ &nbsp; Pause</button><button id="restart">↻ &nbsp; Restart</button></nav>
 <button id="online">Online lobby</button></aside>
@@ -179,7 +186,61 @@ function spawn(){
  last=performance.now()
  if(!fits(x,y))state='over'
 }
+let bombs, missile
+function launchColumn(){
+ const row=current.a.at(-1)
+ let best=-1
+ row.forEach((v,i)=>{
+  if(v&&Math.abs(i-(row.length-1)/2)<Math.abs(best-(row.length-1)/2))best=i
+ })
+ return x+best
+}
+function launch(){
+ if(!bombs)return
+ bombs--
+ const col=launchColumn(),start=y+current.a.length-1
+ let end=start
+ while(board[end+1]?.[col]===0)end++
+ missile={col,start,end,time:0,duration:90+24*(end-start)}
+ blip(800,160,.25)
+}
+function advanceBomb(dt){
+ const m=missile
+ m.time+=dt
+ if(!m.blast&&m.time>=m.duration){
+  m.blast=[[m.col-1,m.end],[m.col+1,m.end],[m.col,m.end+1]]
+   .filter(([i,j])=>i>=0&&i<W&&j<H)
+  for(const [i,j] of m.blast)board[j][i]=0
+  blip(210,30,.32)
+  if(racing)report()
+ }
+ if(m.time>=m.duration+160)missile=null
+ draw()
+}
+function drawBomb(){
+ const m=missile
+ if(!m&&!bombs)return
+ field.save()
+ if(m?.blast){
+  field.globalAlpha=Math.max(0,1-(m.time-m.duration)/160)
+  field.fillStyle='#ffae52'
+  for(const [i,j] of [...m.blast,[m.col,m.end]])field.fillRect(i*60+2,j*60+2,56,56)
+ }else if(m){
+  const px=m.col*60+30,py=30+60*(m.start+(m.end-m.start)*(m.time/m.duration)**2)
+  field.fillStyle='#ff9944';field.fillRect(px-4,py-31,8,20)
+  field.beginPath();field.arc(px,py,18,0,Math.PI*2)
+  field.fillStyle='#301831';field.fill()
+  field.strokeStyle='#ffdb75';field.lineWidth=5;field.stroke()
+ }else{
+  const px=launchColumn()*60+30,py=(y+current.a.length)*60-10
+  field.fillStyle='#241735';field.beginPath()
+  field.moveTo(px-10,py-12);field.lineTo(px+10,py-12);field.lineTo(px,py-1);field.fill()
+ }
+ field.restore()
+}
+$('bomb').onclick=()=>act('Space')
 function reset(){
+ bombs=3;missile=null
  bounce?.cancel()
  chime.pause()
  board=Array.from({length:H},empty)
@@ -217,6 +278,9 @@ function draw(){
   cells(current.a,(i,j)=>tile(field,x+i,dest+j,current.id,true))
   cells(current.a,(i,j)=>tile(field,x+i,y+j,current.id))
  }
+ if(state!=='over')drawBomb()
+ $('ammo').textContent=bombs
+ $('bomb').disabled=!bombs||!!missile||state!=='play'
  preview.clearRect(0,0,300,180)
  cells(next.a,(i,j)=>tile(preview,i+(5-next.a[0].length)/2,j+(3-next.a.length)/2,next.id))
  $('score').textContent=String(points).padStart(6,'0')
@@ -237,11 +301,13 @@ function act(key){
  if(key==='KeyP'&&state!=='over'){
   state=state==='play'?'paused':'play';last=performance.now()
   syncMusic()
- }else if(state!=='play')return
+ }else if(state!=='play'||missile)return
  else if(key==='ArrowUp'){
   const a=current.a,rot=a[0].map((_,i)=>a.map(row=>row[i]).reverse())
   for(const d of [0,-1,1,-2,2])if(fits(x+d,y,rot)){x+=d;current.a=rot;blip(480,790,.085);break}
  }else if(key==='Space'){
+  launch()
+ }else if(key==='ShiftLeft'||key==='ShiftRight'){
   const target=landing();points+=2*(target-y);y=target;lock()
  }else if(key==='ArrowDown'||key==='tick'){
   if(fits(x,y+1)){y++;if(key==='ArrowDown')points++}else lock()
@@ -252,7 +318,7 @@ function act(key){
  }
  draw()
 }
-const keys=['ArrowLeft','ArrowUp','ArrowRight','ArrowDown','Space']
+const keys=['ArrowLeft','ArrowUp','ArrowRight','ArrowDown','ShiftLeft','Space','ShiftRight']
 document.addEventListener('click',e=>{
  if(e.target.closest('button')&&!e.target.closest('.audio'))unlock()
 },true)
@@ -270,7 +336,14 @@ addEventListener('keydown',e=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play')act('KeyP')})
 </script><script src="online.js"></script><script>
 reset()
-setInterval(()=>{if(state==='play'&&performance.now()-last>Math.max(120,950*.85**(level()-1)))act('tick')},30)
+let frame=performance.now()
+setInterval(()=>{
+ const now=performance.now(),dt=Math.min(60,now-frame)
+ frame=now
+ if(state!=='play')return
+ if(missile)advanceBomb(dt)
+ else if(now-last>Math.max(120,950*.85**(level()-1)))act('tick')
+},20)
 </script>
 </html>
 
